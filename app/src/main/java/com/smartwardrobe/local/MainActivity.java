@@ -570,6 +570,7 @@ public final class MainActivity extends ComponentActivity {
         scroll.setClipToPadding(false);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setHorizontalScrollBarEnabled(false);
         body = vertical();
         body.setPadding(dp(20), dp(18), dp(20), dp(28));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
@@ -690,7 +691,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     static String cleanText(String value) {
-        return value == null ? "" : value.replaceAll("[ \\t]*[\\u00B7\\u2022\\u25CF][ \\t]*", "  ")
+        return value == null ? "" : value.replaceAll("[ \\t]*[\\u00B7\\u2022\\u25CF][ \\t]*", " ")
                 .replaceAll("[\\x{1F000}-\\x{1FAFF}\\u2600-\\u27BF\\u231A\\u231B\\u23E9-\\u23F3\\u23F8-\\u23FA\\u2B50\\u2B55\\uFE0E\\uFE0F\\u200D\\u20E3]", "");
     }
 
@@ -960,13 +961,19 @@ public final class MainActivity extends ComponentActivity {
 
     void bottomNotice(String message) { showFeedback(message, true); }
 
+    void bottomNotice(String message, boolean flat) { showFeedback(message, true, flat); }
+
     void undoNotice(String message, Runnable undo) {
+        undoNotice(message, undo, false);
+    }
+
+    void undoNotice(String message, Runnable undo, boolean flat) {
         if (feedback != null && feedback.getParent() instanceof FrameLayout owner) owner.removeView(feedback);
         FrameLayout owner = frame;
         LinearLayout notice = row();
         feedback = notice;
         notice.setGravity(Gravity.CENTER_VERTICAL);
-        notice.setBackground(shape(INK, 8, 0));
+        notice.setBackground(shape(flat ? 0xff141414 : INK, flat ? 0 : 8, 0));
         notice.setPadding(dp(16), 0, dp(8), 0);
         TextView label = text(message, 14, Color.WHITE, false);
         notice.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
@@ -998,11 +1005,15 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showFeedback(String message, boolean bottom) {
+        showFeedback(message, bottom, false);
+    }
+
+    private void showFeedback(String message, boolean bottom, boolean flat) {
         if (feedback != null && feedback.getParent() instanceof FrameLayout owner) owner.removeView(feedback);
         FrameLayout owner = frame;
         TextView notice = text(message, 14, Color.WHITE, true);
         feedback = notice;
-        notice.setBackground(shape(INK, 8, 0));
+        notice.setBackground(shape(flat ? 0xff141414 : INK, flat ? 0 : 8, 0));
         notice.setPadding(dp(16), dp(10), dp(16), dp(10));
         int edge = bottom ? Gravity.BOTTOM : Gravity.TOP;
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, edge | Gravity.CENTER_HORIZONTAL);

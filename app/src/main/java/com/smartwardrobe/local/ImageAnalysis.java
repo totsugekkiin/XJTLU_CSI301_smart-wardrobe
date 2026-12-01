@@ -296,6 +296,13 @@ final class ImageAnalysis {
         private float lerp(float a, float b, float t) { return a + (b - a) * t; }
     }
 
+    /** Same HSV conversion used by colorName/matches; include every persisted swatch. */
+    static LaundryGrouping.Color laundryColor(int rgb) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(rgb, hsv);
+        return new LaundryGrouping.Color(hsv[1], hsv[2]);
+    }
+
     static double[] lab(int rgb) {
         double r = linear(Color.red(rgb)), g = linear(Color.green(rgb)), b = linear(Color.blue(rgb));
         double x = labCurve((.4124564 * r + .3575761 * g + .1804375 * b) / .95047);

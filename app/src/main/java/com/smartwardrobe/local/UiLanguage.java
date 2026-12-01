@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Month;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -39,6 +40,76 @@ final class UiLanguage {
 
     static void setEnglish(Context context, boolean enabled) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(ENGLISH, enabled).apply();
+    }
+
+    /** Short single-line headings; parameters and care notes are separate display elements. */
+    static String laundryTitle(LaundryGrouping.Group<?> group, boolean english) {
+        if (group.color() == null) return switch (group.kind()) {
+            case DRY_CLEAN -> english ? "Dry clean" : "可送干洗";
+            case SPECIAL -> english ? "Special care" : "特殊护理";
+            default -> english ? "No label" : "未标洗标";
+        };
+        String color = switch (group.color()) {
+            case DARK -> english ? "Dark" : "深色";
+            case VIVID -> english ? "Color" : "彩色";
+            case LIGHT -> english ? "Light" : "浅色";
+            case UNKNOWN -> english ? "Standard" : "常规";
+        };
+        if (english && group.kind() == LaundryGrouping.Kind.HAND && group.color() == LaundryGrouping.ColorTier.UNKNOWN)
+            return "Hand wash";
+        return color + (english ? (group.kind() == LaundryGrouping.Kind.HAND ? " hand wash" : " wash")
+                : (group.kind() == LaundryGrouping.Kind.HAND ? "手洗" : "机洗"));
+    }
+
+    static List<String> laundryParameters(LaundryGrouping.Group<?> group, boolean english) {
+        List<String> conditions = new ArrayList<>();
+        if (group.maxTemperature() > 0) conditions.add("≤" + group.maxTemperature() + "°C");
+        if (group.kind() == LaundryGrouping.Kind.MACHINE) conditions.add(switch (group.gentleness()) {
+            case NORMAL -> english ? "Normal" : "常规";
+            case GENTLE -> english ? "Gentle" : "轻柔";
+            case VERY_GENTLE -> english ? "Very gentle" : "极轻柔";
+        });
+        return conditions;
+    }
+
+    static String laundryCount(int count, boolean english) {
+        return count + (english ? (count == 1 ? " item" : " items") : " 件");
+    }
+
+    static String laundryRisk(LaundryGrouping.Risk risk, boolean english) {
+        return switch (risk) {
+            case FLAT_DRY -> english ? "Dry flat" : "平铺";
+            case NO_TUMBLE -> english ? "No dry" : "禁烘";
+            case NO_BLEACH -> english ? "No bleach" : "禁漂";
+        };
+    }
+
+    static String laundryRiskDescription(LaundryGrouping.Risk risk, boolean english) {
+        return switch (risk) {
+            case FLAT_DRY -> english ? "Dry flat" : "需平铺晾干";
+            case NO_TUMBLE -> english ? "Do not tumble dry" : "不可滚筒烘干";
+            case NO_BLEACH -> english ? "Do not bleach or use chlorine bleach" : "不可漂白或禁用氯漂";
+        };
+    }
+
+    static List<String> laundryHints(LaundryGrouping.Restrictions restrictions, boolean english) {
+        List<String> result = new ArrayList<>();
+        for (var badge : restrictions.badges()) result.add(laundryRisk(badge.risk(), english) + " " + badge.count());
+        return result;
+    }
+
+    static List<String> laundryItemHints(String symbols, LaundryGrouping.Group<?> group, boolean english) {
+        List<String> result = new ArrayList<>();
+        for (var risk : LaundryGrouping.itemRisks(symbols, group)) result.add(laundryRisk(risk, english));
+        return result;
+    }
+
+    static String laundryBleachNote(String symbols, boolean english) {
+        List<String> values = Arrays.stream((symbols == null ? "" : symbols).split("\\R"))
+                .map(String::trim).collect(java.util.stream.Collectors.toList());
+        if (values.contains("不可漂白")) return english ? "Do not bleach" : "不可漂白";
+        if (values.contains("仅氧漂")) return english ? "Non-chlorine bleach only" : "禁用氯漂，仅氧漂";
+        return "";
     }
 
     static String text(Context context, String source) {

@@ -74,6 +74,7 @@ final class Sheet extends Dialog {
             }
         };
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(content);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1f));
 
@@ -91,6 +92,8 @@ final class Sheet extends Dialog {
     }
 
     void hideHeaderRule() { headerRule.setVisibility(View.GONE); }
+
+    void flatStyle(int color) { panel.setBackgroundColor(color); }
 
     void headerAction(String label, Runnable action) {
         TextView button = ui.ghost(label, action);
@@ -132,8 +135,22 @@ final class Sheet extends Dialog {
         content.addView(body);
     }
 
-    void button(String label, boolean primary, Runnable action) {
-        addFooterButton(primary ? ui.pill(label, true, action) : ui.ghost(label, action));
+    TextView button(String label, boolean primary, Runnable action) {
+        TextView button = primary ? ui.pill(label, true, action) : ui.ghost(label, action);
+        addFooterButton(button);
+        return button;
+    }
+
+    /** Primary action at the lower left, quiet secondary action at the lower right. */
+    void actionPair(String primaryLabel, Runnable primaryAction, String secondaryLabel, Runnable secondaryAction) {
+        footer.setVisibility(View.VISIBLE);
+        TextView primary = ui.pill(primaryLabel, true, primaryAction);
+        primary.setTextSize(16);
+        footer.addView(primary, new LinearLayout.LayoutParams(0, -2, 1));
+        ui.space(footer, 12);
+        TextView secondary = ui.ghost(secondaryLabel, secondaryAction);
+        secondary.setTextSize(16);
+        footer.addView(secondary, new LinearLayout.LayoutParams(-2, -2));
     }
 
     /** A quiet text link pinned to the very bottom of the panel, below the footer actions. */

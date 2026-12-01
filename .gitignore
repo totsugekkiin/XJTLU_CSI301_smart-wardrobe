@@ -15,7 +15,6 @@ local.properties
 *.db
 *.sqlite*
 __pycache__/
-/link-import-probe/
 
 # Optional model weights are supplied locally
 *.onnx

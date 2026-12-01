@@ -2,6 +2,10 @@
 
 Smart Wardrobe 是一款帮助用户整理衣物、尝试搭配、记录穿着和管理洗护的安卓应用。
 
+## 构建
+
+这是单模块 Android 项目，使用 `gradlew.bat assembleDebug` 构建。构建前需在 `app/src/main/assets/` 放入 `garment.onnx` 和 `care-yolo11m.onnx`；这两个模型由应用运行时读取，由于体积较大，未纳入 Git。其余源码和 Gradle Wrapper 已包含在项目中。
+
 ## 功能介绍
 
 ### 1. 把真实衣物收进手机

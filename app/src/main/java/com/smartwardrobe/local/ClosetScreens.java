@@ -50,6 +50,7 @@ final class ClosetScreens {
     private SeasonCache seasonCache;
     private boolean seasonLoading;
     private final List<Runnable> seasonWaiters = new ArrayList<>();
+    private static final int CARE_NOTICE = 0xfff2f2f2;
     private LinearLayout seasonContent;
     private LinearLayout seasonStatusRow;
     private LinearLayout seasonButtonsRow;
@@ -165,18 +166,7 @@ final class ClosetScreens {
         if (!selected.add(id)) selected.remove(id);
         home();
     }
-    private static final String[][] SYMBOLS = {
-            {"洗涤", "手洗", "不可水洗", "最高 20°C", "最高 30°C", "最高 30°C · 柔洗", "最高 30°C · 极柔洗",
-                    "最高 40°C", "最高 40°C · 柔洗", "最高 40°C · 极柔洗", "最高 50°C", "最高 60°C",
-                    "最高 60°C · 柔洗", "最高 70°C", "最高 95°C"},
-            {"漂白", "可漂白", "仅氧漂", "不可漂白"},
-            {"干燥", "常温滚筒烘干", "低温滚筒烘干", "不可滚筒烘干", "悬挂晾干", "平铺晾干", "滴水悬挂晾干",
-                    "滴水平铺晾干", "阴凉处悬挂晾干", "阴凉处平铺晾干", "阴凉处滴水悬挂晾干", "阴凉处滴水平铺晾干",
-                    "中温滚筒烘干", "高温滚筒烘干"},
-            {"熨烫", "低温熨烫 · 一点", "中温熨烫 · 两点", "高温熨烫 · 三点", "不可熨烫"},
-            {"专业护理", "专业干洗 · P", "专业干洗 · P 柔和", "专业干洗 · F", "专业干洗 · F 柔和",
-                    "不可干洗", "专业湿洗 · W", "专业湿洗 · W 柔和", "专业湿洗 · W 极柔和", "不可专业湿洗", "专业干洗 · A"}
-    };
+    private static final String[][] SYMBOLS = CareSymbols.GROUPS;
 
     ClosetScreens(MainActivity ui) {
         this.ui = ui;
@@ -475,7 +465,7 @@ final class ClosetScreens {
         ui.space(secondary, 10);
         secondary.addView(addOption("网购导入", NavIcon.SHOPPING, false, () -> {
             dismiss.run();
-            new TaobaoImport(ui, this::importTaobao, () -> pickNew("shop")).start();
+            new TaobaoImport(ui, this::importTaobao).start();
         }), new LinearLayout.LayoutParams(0, -2, 1));
         ui.space(secondary, 10);
         secondary.addView(addOption("手动建档", NavIcon.EDIT, false, () -> {
@@ -731,15 +721,15 @@ final class ClosetScreens {
 
     private void renderCare(SeasonCache cache) {
         List<WardrobeStore.Garment> garments = cache.garments;
-        Map<String, List<WardrobeStore.Garment>> buckets = new LinkedHashMap<>();
-        int pending = 0;
+        List<LaundryGrouping.Item<WardrobeStore.Garment>> items = new ArrayList<>();
         for (var garment : garments) {
-            if (!garment.dirty) continue;
-            pending++;
-            String symbol = Arrays.stream(garment.symbols.split("\\R")).filter(s -> Arrays.asList(SYMBOLS[0]).contains(s))
-                    .findFirst().orElse("未标注洗标");
-            buckets.computeIfAbsent(symbol, k -> new ArrayList<>()).add(garment);
+            if (!garment.dirty || garment.archived) continue;
+            List<LaundryGrouping.Color> colors = new ArrayList<>();
+            for (var swatch : garment.colors) colors.add(ImageAnalysis.laundryColor(swatch.rgb));
+            items.add(new LaundryGrouping.Item<>(garment, garment.dirty, garment.archived, garment.symbols, colors));
         }
+        var groups = LaundryGrouping.group(items);
+        int pending = groups.stream().mapToInt(group -> group.items().size()).sum();
         careHeader(pending);
         seasonalReminder(cache);
         ui.ensureWeatherPermission(false);
@@ -747,56 +737,119 @@ final class ClosetScreens {
         ui.body.addView(overview);
         meter(overview, "衣橱洁净度", garments.size() - pending, garments.size());
         ui.coachTarget("care-main", overview);
+        List<WardrobeStore.Garment> due = new ArrayList<>();
+        for (var garment : garments) {
+            if (!reminder(garment, usageOf(cache, garment), inactiveOf(cache, garment)).isEmpty()) due.add(garment);
+        }
+        if (!due.isEmpty()) careReminderBar(due, cache);
         if (garments.isEmpty()) { ui.gap(ui.body, 24); careEmpty("暂无衣物"); return; }
         ui.gap(ui.body, 24);
-        var groups = new ArrayList<>(buckets.entrySet());
-        groups.sort((a, b) -> {
-            int allowed = Boolean.compare(canBatch(b.getKey()), canBatch(a.getKey()));
-            return allowed == 0 ? Integer.compare(b.getValue().size(), a.getValue().size()) : allowed;
-        });
         if (groups.isEmpty()) careEmpty("暂无待洗");
-        else if (canBatch(groups.get(0).getKey()) && groups.get(0).getValue().size() > 1) {
+        else if (groups.get(0).canBatch()) {
             var first = groups.get(0);
             LinearLayout featured = careCard(ui.body);
             ui.coachTarget("care-group", featured);
-            featured.addView(ui.text("优先处理", 11, MUTED, false));
-            featured.addView(ui.text(first.getKey(), 16, INK, true));
+            LinearLayout headline = ui.row();
+            headline.setGravity(Gravity.CENTER_VERTICAL);
+            headline.addView(ui.text(UiLanguage.text(ui, "优先处理"), 16, INK, true));
+            ui.space(headline, 8);
+            headline.addView(ui.text(laundryTitle(first), 11, MUTED, false));
+            String parameters = String.join(" ", UiLanguage.laundryParameters(first, UiLanguage.english(ui)));
+            if (!parameters.isEmpty()) {
+                ui.space(headline, 8);
+                TextView parameter = ui.text(parameters, 11, MUTED, false);
+                parameter.setSingleLine(true);
+                parameter.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                headline.addView(parameter, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            featured.addView(headline);
             ui.gap(featured, 8);
-            featured.addView(ui.pill("整组已洗", true, () -> batchWash(first.getValue())));
+            LinearLayout batchRow = ui.row();
+            batchRow.setGravity(Gravity.CENTER_VERTICAL);
+            batchRow.addView(careBatchButton(first), new LinearLayout.LayoutParams(0, -2, 1));
+            View bleach = bleachBadge(first);
+            if (bleach != null) {
+                ui.space(batchRow, 8);
+                batchRow.addView(bleach, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+            }
+            featured.addView(batchRow);
             ui.gap(featured, 10);
-            meter(featured, "本组待洗占比", first.getValue().size(), pending);
+            meter(featured, "本组待洗占比", first.items().size(), pending);
             ui.gap(ui.body, 12);
         }
         for (var group : groups) {
             LinearLayout header = ui.row();
-            if (group == groups.get(0) && !(canBatch(group.getKey()) && group.getValue().size() > 1))
-                ui.coachTarget("care-group", header);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            header.addView(ui.text(group.getKey(), 14, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-            header.addView(ui.text(group.getValue().size() + " 件", 12, MUTED, false));
-            if (canBatch(group.getKey()) && group.getValue().size() > 1) {
+            if (group == groups.get(0) && !group.canBatch()) ui.coachTarget("care-group", header);
+            header.addView(careGroupName(group, 14), new LinearLayout.LayoutParams(0, -2, 1));
+            header.addView(ui.text(UiLanguage.laundryCount(group.items().size(), UiLanguage.english(ui)), 12, MUTED, false));
+            if (group.canBatch()) {
+                View bleach = bleachBadge(group);
+                if (bleach != null) {
+                    ui.space(header, 6);
+                    header.addView(bleach, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+                }
                 ui.space(header, 8);
-                header.addView(careOutlineButton("整组已洗", () -> batchWash(group.getValue())));
+                header.addView(careBatchButton(group));
             }
-            ui.body.addView(header);
+            ui.body.addView(header, new LinearLayout.LayoutParams(-1, -2));
+            careParameters(ui.body, group);
             ui.gap(ui.body, 5);
             careRule(ui.body);
-            for (var g : group.getValue()) careRow(g, g.type, "已洗",
-                    () -> recordWash(g, this::care), this::care);
+            for (var garment : group.items()) {
+                TextView wash = careOutlineButton("已洗", () -> recordWash(garment, this::care));
+                wash.setContentDescription(garment.name + ", " + UiLanguage.text(ui, "已洗"));
+                careRow(ui.body, garment, garment.type, wash, this::care);
+            }
             ui.gap(ui.body, 16);
-        }
-        int reminders = 0;
-        for (WardrobeStore.Garment g : garments) {
-            WardrobeStore.Usage usage = usageOf(cache, g);
-            String reminder = reminder(g, usage, inactiveOf(cache, g));
-            if (reminder.isEmpty()) continue;
-            if (reminders++ == 0) ui.section(ui.body, "护理提醒");
-            reminderCard(ui.body, g, reminder, this::care);
         }
     }
 
-    private static boolean canBatch(String symbol) {
-        return !symbol.equals("未标注洗标") && !symbol.equals("不可水洗");
+    private TextView careGroupName(LaundryGrouping.Group<?> group, int size) {
+        TextView title = ui.text(laundryTitle(group), size, INK, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setAccessibilityHeading(true);
+        title.setContentDescription(laundryTitle(group));
+        return title;
+    }
+
+    private void careParameters(LinearLayout parent, LaundryGrouping.Group<?> group) {
+        String value = String.join(" ", UiLanguage.laundryParameters(group, UiLanguage.english(ui)));
+        TextView label = ui.text("", 11, MUTED, false);
+        label.setText(value);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+        parent.addView(label, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private View bleachBadge(LaundryGrouping.Group<?> group) {
+        if (group.restrictions().noBleach() <= 0) return null;
+        android.widget.FrameLayout badge = new android.widget.FrameLayout(ui);
+        badge.setContentDescription(UiLanguage.text(ui, "不可漂白"));
+        badge.addView(new CareSymbolView(ui, 1, "不可漂白"),
+                new android.widget.FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER));
+        return badge;
+    }
+
+    private String laundryTitle(LaundryGrouping.Group<?> group) {
+        return UiLanguage.laundryTitle(group, UiLanguage.english(ui));
+    }
+
+    private TextView careAction(String label, boolean primary, Runnable action) {
+        TextView button = ui.pill(label, primary, action);
+        ui.click(button, primary ? INK : CARE_NOTICE, 0, 0, action);
+        button.setTextColor(primary ? android.graphics.Color.WHITE : INK);
+        return button;
+    }
+
+    private TextView careBatchButton(LaundryGrouping.Group<WardrobeStore.Garment> group) {
+        String label = UiLanguage.english(ui) ? "Wash group" : "整组已洗";
+        TextView button = ui.pill(label, true, () -> batchWash(group.items()));
+        button.setContentDescription(UiLanguage.text(ui, "整组已洗") + " " + laundryTitle(group)
+                + " " + UiLanguage.text(ui, group.items().size() + " 件衣物"));
+        return button;
     }
 
     private void batchWash(List<WardrobeStore.Garment> garments) {
@@ -891,32 +944,23 @@ final class ClosetScreens {
             if (inactiveOf(cache, garment) > 60) wake++;
         }
         if (wake == 0) return;
-        LinearLayout card = careCard(ui.body);
-        String temperature = advice.weatherBased() ? String.format(Locale.ROOT, "气温降至 %.0f°C  ", advice.averageHigh()) : "";
+        LinearLayout card = ui.vertical();
+        card.setBackgroundColor(CARE_NOTICE);
+        card.setPadding(ui.dp(12), ui.dp(4), ui.dp(4), ui.dp(4));
+        ui.body.addView(card, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout heading = ui.row();
         heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView weatherHeading = ui.text(UiLanguage.english(ui)
-                ? UiLanguage.text(ui, SEASONS[season]) + " Wardrobe Refresh"
-                        + (advice.weatherBased() ? String.format(Locale.ENGLISH, " / %.0f°C", advice.averageHigh()) : "")
-                : temperature + SEASONS[season] + "季衣橱待唤醒：", 14, INK, true);
-        weatherHeading.setSingleLine(true);
-        weatherHeading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                ? "Refresh " + UiLanguage.laundryCount(wake, true) : "待唤醒 " + wake + " 件", 13, INK, false);
         heading.addView(weatherHeading, new LinearLayout.LayoutParams(0, -2, 1));
+        heading.addView(careAction("整理", false, this::openSeasonal));
         heading.addView(weatherRefresh(), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         heading.addView(iconButton(NavIcon.CLOSE, false, "本季度关闭换季提醒", () -> {
             ui.weather.dismissReminder(season);
             care();
-        }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        }), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         card.addView(heading);
-        LinearLayout row = ui.row();
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        String message = UiLanguage.english(ui)
-                ? wake + (wake == 1 ? " item" : " items") + " stored away for a while. Review them now."
-                : wake + " 件久置待唤醒，建议整理";
-        row.addView(ui.text(message, 14, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
-        ui.space(row, 10);
-        row.addView(ui.pill("去整理", true, this::openSeasonal));
-        card.addView(row);
+        ui.gap(ui.body, 12);
     }
 
     private void meter(LinearLayout parent, String title, int count, int total) {
@@ -965,7 +1009,9 @@ final class ClosetScreens {
         TextView name = ui.userText(g.name, 14, INK, true);
         name.setMaxLines(2);
         text.addView(name);
-        text.addView(ui.text(subtitle, 11, MUTED, false));
+        TextView secondary = ui.text(subtitle, 11, MUTED, false);
+        secondary.setVisibility(subtitle.isEmpty() ? View.GONE : View.VISIBLE);
+        text.addView(secondary);
         item.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         ui.click(item, PAPER, 0, 0, () -> detail(g.id, back));
         line.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1059,25 +1105,62 @@ final class ClosetScreens {
         return ChronoUnit.DAYS.between(LocalDate.parse(from == null ? g.created : from), LocalDate.now());
     }
 
-    private void reminderCard(LinearLayout parent, WardrobeStore.Garment g, String note, Runnable refresh) {
-        LinearLayout card = itemCard(parent, g, note, null);
-        android.graphics.drawable.GradientDrawable border = ui.shape(PAPER, 0, 0);
-        border.setStroke(1, INK);
-        card.setBackground(border);
-        card.addView(ui.pill("完成护理检查", true, () -> completeCare(g, refresh)));
+    private void careReminderBar(List<WardrobeStore.Garment> due, SeasonCache cache) {
+        LinearLayout bar = ui.row();
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(ui.dp(12), ui.dp(4), ui.dp(4), ui.dp(4));
+        bar.setBackgroundColor(CARE_NOTICE);
+        String copy = UiLanguage.english(ui) ? "Care checks " + due.size() : "护理待检查 " + due.size();
+        bar.addView(ui.text(copy, 13, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(careAction("查看", false, () -> showCareReminders(due, cache)));
+        ui.body.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        ui.gap(ui.body, 12);
+    }
+
+    private void showCareReminders(List<WardrobeStore.Garment> due, SeasonCache cache) {
+        Sheet sheet = new Sheet(ui, "护理提醒", true);
+        sheet.flatStyle(CARE_NOTICE);
+        for (var garment : due) {
+            LinearLayout row = ui.row();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout copy = ui.vertical();
+            TextView name = ui.userText(garment.name, 14, INK, true);
+            name.setMaxLines(2);
+            copy.addView(name);
+            var usage = usageOf(cache, garment);
+            String reason = garment.washEvery > 0 && usage.sinceCare() >= garment.washEvery ? "洗后检查" : "久置检查";
+            copy.addView(ui.text(reason, 11, MUTED, false));
+            copy.setContentDescription(garment.name + ", "
+                    + reminder(garment, usage, inactiveOf(cache, garment)));
+            row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(careAction("检查", false, () -> {
+                sheet.dismiss();
+                completeCare(garment, this::care, true);
+            }));
+            sheet.content.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        sheet.show();
     }
 
     private void completeCare(WardrobeStore.Garment g, Runnable refresh) {
+        completeCare(g, refresh, false);
+    }
+
+    private void completeCare(WardrobeStore.Garment g, Runnable refresh, boolean flat) {
         Sheet sheet = new Sheet(ui, "护理检查", true);
+        if (flat) sheet.flatStyle(CARE_NOTICE);
         EditText input = ui.field(sheet.content, "检查结果", "", true, false);
-        sheet.button("完成护理", true, () -> {
+        Runnable complete = () -> {
             String value = ui.value(input);
             db.checked(g.id, value.isEmpty() ? "完成护理检查" : value);
             sheet.dismiss();
             invalidateSeasonCache();
             ensureSeasonCache(refresh);
-            ui.toast("已完成护理");
-        });
+            if (flat) ui.bottomNotice("已完成护理", true);
+            else ui.toast("已完成护理");
+        };
+        TextView action = sheet.button("完成护理", true, complete);
+        if (flat) ui.click(action, 0xff141414, 0, 0, complete);
         sheet.show();
     }
 

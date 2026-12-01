@@ -8,17 +8,19 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
-import android.text.Editable;
 import android.text.InputType;
-import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -91,53 +93,35 @@ final class TaobaoImport {
 
     private final MainActivity ui;
     private final Consumer<Result> onImport;
-    private final Runnable chooseScreenshot;
 
-    TaobaoImport(MainActivity ui, Consumer<Result> onImport, Runnable chooseScreenshot) {
+    TaobaoImport(MainActivity ui, Consumer<Result> onImport) {
         this.ui = ui;
         this.onImport = onImport;
-        this.chooseScreenshot = chooseScreenshot;
     }
 
     private String tr(String text) { return UiLanguage.text(ui, text); }
 
     void start() {
-        EditText input = new EditText(ui);
+        Sheet sheet = new Sheet(ui, "网购导入", true);
+        sheet.description("粘贴淘宝分享内容或商品链接，导入商品图片。");
+        EditText input = ui.field(sheet.content, "商品链接", "", true, false);
         input.setHint(tr("粘贴淘宝分享内容或商品链接"));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setMinLines(3);
-        AlertDialog dialog = new AlertDialog.Builder(ui)
-                .setTitle(tr("网购导入"))
-                .setMessage(tr("粘贴淘宝链接，或选择商品截图。"))
-                .setView(input)
-                .setNegativeButton(tr("取消"), null)
-                .setNeutralButton(tr("选截图"), (ignored, which) -> chooseScreenshot.run())
-                .setPositiveButton(tr("导入链接"), null)
-                .create();
-        dialog.setOnShowListener(ignored -> {
-            Button proceed = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            input.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                @Override public void afterTextChanged(Editable text) {
-                    Input parsed = parseInput(text.toString());
-                    if (parsed == null) proceed.setText(tr("导入链接"));
-                    else proceed.setText(tr(isImage(parsed.url) ? "预览图片" : "打开商品页"));
-                }
-            });
-            proceed.setOnClickListener(view -> {
-                Input parsed = parseInput(input.getText().toString());
-                if (parsed == null) {
-                    input.setError(tr("请粘贴淘宝链接或分享内容"));
-                    return;
-                }
-                dialog.dismiss();
-                if (isImage(parsed.url)) preview(new Product(parsed.name, List.of(parsed.url)), 0, null);
-                else openProduct(parsed);
-            });
-        });
-        dialog.show();
+        input.setMaxLines(6);
+        sheet.actionPair("导入链接", () -> {
+            Input parsed = parseInput(input.getText().toString());
+            if (parsed == null) {
+                input.setError(tr("请粘贴淘宝链接或分享内容"));
+                input.requestFocus();
+                return;
+            }
+            sheet.dismiss();
+            if (isImage(parsed.url)) preview(new Product(parsed.name, List.of(parsed.url)), 0, null);
+            else openProduct(parsed);
+        }, "取消", sheet::dismiss);
+        sheet.show();
     }
 
     private void openProduct(Input input) {
@@ -261,17 +245,19 @@ final class TaobaoImport {
         Dialog dialog = new Dialog(ui, android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout layout = new LinearLayout(ui);
         layout.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout toolbar = new LinearLayout(ui);
-        Button close = new Button(ui);
-        close.setText(tr("关闭"));
-        Button read = new Button(ui);
-        read.setText(tr("选商品图"));
-        Button fallback = new Button(ui);
-        fallback.setText(tr("用图片地址"));
-        toolbar.addView(close);
-        toolbar.addView(read, new LinearLayout.LayoutParams(0, -2, 1));
-        toolbar.addView(fallback);
-        layout.addView(toolbar);
+        LinearLayout toolbar = ui.row();
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        View close = toolbarIcon(NavIcon.CLOSE, "关闭", dialog::dismiss);
+        toolbar.addView(close, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        TextView title = ui.text("网购导入", 16, MainActivity.INK, true);
+        title.setGravity(Gravity.CENTER);
+        title.setAccessibilityHeading(true);
+        toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        View more = toolbarIcon(NavIcon.MORE, "更多操作", () -> {});
+        toolbar.addView(more, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        layout.addView(toolbar, new LinearLayout.LayoutParams(-1, ui.dp(56)));
+        ui.rule(layout);
         WebView web;
         try { web = new WebView(ui); }
         catch (RuntimeException failure) {
@@ -293,18 +279,25 @@ final class TaobaoImport {
                 return request.isForMainFrame() && !isTaobaoPage(request.getUrl());
             }
         });
-        close.setOnClickListener(view -> dialog.dismiss());
-        fallback.setOnClickListener(view -> {
-            dialog.dismiss();
-            imageFallback(input.name, input.url);
-        });
         dialog.setOnDismissListener(ignored -> {
             web.stopLoading();
             layout.removeView(web);
             web.destroy();
         });
         Runnable finish = dialog::dismiss;
-        read.setOnClickListener(view -> readImages(web, input.name, finish));
+        more.setOnClickListener(view -> {
+            PopupMenu menu = new PopupMenu(ui, more, Gravity.END);
+            menu.getMenu().add(tr("选商品图")).setOnMenuItemClickListener(item -> {
+                readImages(web, input.name, finish);
+                return true;
+            });
+            menu.getMenu().add(tr("用图片地址")).setOnMenuItemClickListener(item -> {
+                dialog.dismiss();
+                imageFallback(input.name, input.url);
+                return true;
+            });
+            menu.show();
+        });
         web.setOnLongClickListener(view -> {
             WebView.HitTestResult hit = web.getHitTestResult();
             int type = hit.getType();
@@ -324,6 +317,15 @@ final class TaobaoImport {
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
         web.loadUrl(input.url.toString());
+    }
+
+    private View toolbarIcon(int icon, String label, Runnable action) {
+        FrameLayout button = new FrameLayout(ui);
+        button.setContentDescription(tr(label));
+        button.addView(new NavIcon(ui, icon, false, MainActivity.INK),
+                new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER));
+        ui.click(button, MainActivity.PAPER, 4, 0, action);
+        return button;
     }
 
     private void readImages(WebView web, String name, Runnable finish) {
@@ -377,29 +379,59 @@ final class TaobaoImport {
         ui.task("下载图片中…", () -> {
             try { return download(url); }
             catch (IOException failure) { return null; }
-        }, bitmap -> {
-            int total = product.images.size();
-            AlertDialog.Builder panel = new AlertDialog.Builder(ui)
-                    .setTitle(total == 1 ? tr("商品图片")
-                            : tr("商品图片") + " " + (index + 1) + " / " + total)
-                    .setNegativeButton(tr("取消"), null);
-            if (bitmap == null) {
-                panel.setMessage(tr("图片读取失败 / 请返回或换一张"));
-            } else {
-                ImageView image = new ImageView(ui);
-                image.setImageBitmap(bitmap);
-                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                LinearLayout content = new LinearLayout(ui);
-                content.addView(image, new LinearLayout.LayoutParams(-1, ui.dp(290)));
-                panel.setView(content).setPositiveButton(tr("使用此图"), (dialog, which) -> {
-                    if (finish != null) finish.run();
-                    onImport.accept(new Result(product.name, bitmap));
-                });
-            }
-            if (total > 1) panel.setNeutralButton(tr("下一张"), (dialog, which) ->
-                    preview(product, (index + 1) % total, finish));
-            panel.show();
-        });
+        }, bitmap -> showPreview(product, index, finish, bitmap));
+    }
+
+    private void showPreview(Product product, int index, Runnable finish, Bitmap bitmap) {
+        int total = product.images.size();
+        AlertDialog dialog = new AlertDialog.Builder(ui).create();
+        LinearLayout content = ui.vertical();
+        content.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(16));
+        TextView title = ui.editorial(total == 1 ? "商品图片"
+                : tr("商品图片") + " " + (index + 1) + " / " + total, 20);
+        title.setGravity(Gravity.CENTER);
+        title.setAccessibilityHeading(true);
+        content.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        ui.gap(content, 16);
+        if (bitmap == null) {
+            content.addView(ui.text("图片读取失败 / 请返回或换一张", 15, MainActivity.MUTED, false));
+        } else {
+            ImageView image = new ImageView(ui);
+            image.setImageBitmap(bitmap);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setContentDescription(tr("商品图片"));
+            int imageHeight = Math.min(ui.dp(290), Math.round(ui.getResources().getDisplayMetrics().heightPixels * .45f));
+            content.addView(image, new LinearLayout.LayoutParams(-1, imageHeight));
+        }
+        if (total > 1) {
+            LinearLayout navigation = ui.row();
+            navigation.setGravity(Gravity.END);
+            navigation.addView(ui.ghost("下一张", () -> {
+                dialog.dismiss();
+                preview(product, (index + 1) % total, finish);
+            }));
+            content.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
+        }
+        ui.gap(content, 16);
+        LinearLayout actions = ui.row();
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setBaselineAligned(false);
+        if (bitmap != null) {
+            TextView use = ui.pill("使用此图", true, () -> {
+                dialog.dismiss();
+                if (finish != null) finish.run();
+                onImport.accept(new Result(product.name, bitmap));
+            });
+            use.setTextSize(16);
+            actions.addView(use, new LinearLayout.LayoutParams(0, -2, 1));
+            ui.space(actions, 12);
+        }
+        TextView cancel = ui.ghost("取消", dialog::dismiss);
+        cancel.setTextSize(16);
+        actions.addView(cancel);
+        content.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        dialog.setView(content);
+        dialog.show();
     }
 
     private void message(String title, String detail) {
