@@ -11,13 +11,12 @@ final class OutfitMotion {
     private final Actions actions;
     private float basePitch, baseRoll;
     private boolean calibrated;
-    private boolean pitchLatched;
     private int direction;
     private long heldSince, nextStep, lastFocus = -500, lastShake = -800;
 
     OutfitMotion(Actions actions) { this.actions = actions; }
 
-    void reset() { calibrated = false; direction = 0; pitchLatched = false; }
+    void reset() { calibrated = false; direction = 0; }
     void release() { direction = 0; }
 
     void posture(float pitch, float roll, long now) {
@@ -29,9 +28,7 @@ final class OutfitMotion {
             return;
         }
         float p = relative(pitch, basePitch), r = relative(roll, baseRoll);
-        if (Math.abs(p) <= 12) pitchLatched = false;
-        if (!pitchLatched && now - lastFocus >= 500 && Math.abs(p) > 18) {
-            pitchLatched = true;
+        if (now - lastFocus >= 500 && Math.abs(p) > 18) {
             actions.focus(p > 0 ? 1 : 0);
             lastFocus = now;
         }

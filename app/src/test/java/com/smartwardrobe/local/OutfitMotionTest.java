@@ -15,18 +15,16 @@ public class OutfitMotionTest {
         public void shuffle() { shuffles++; }
     }
 
-    @Test public void heldPitchRequiresReturnToNeutralBeforeAnotherFocus() {
+    @Test public void heldPitchRepeatsEveryFiveHundredMillisecondsWithoutReturningToNeutral() {
         Actions actions = new Actions();
         OutfitMotion motion = new OutfitMotion(actions);
         motion.posture(0, 0, 0);
         motion.posture(19, 0, 500);
-        motion.posture(25, 0, 1100);
-        motion.posture(13, 0, 1700);
-        motion.posture(-25, 0, 2300);
+        motion.posture(25, 0, 999);
         assertEquals(List.of(1), actions.focus);
-        motion.posture(12, 0, 2400);
-        motion.posture(-19, 0, 2500);
-        assertEquals(List.of(1, 0), actions.focus);
+        motion.posture(25, 0, 1000);
+        motion.posture(-25, 0, 1500);
+        assertEquals(List.of(1, 1, 0), actions.focus);
     }
 
     @Test public void pitchBoundariesAndCooldownRemainStrict() {
@@ -43,21 +41,21 @@ public class OutfitMotionTest {
         assertEquals(List.of(1, 0), actions.focus);
     }
 
-    @Test public void releaseDoesNotRearmHeldPitchButCalibrationDoes() {
+    @Test public void releaseKeepsPitchRepeatingAndCalibrationChangesItsReference() {
         Actions actions = new Actions();
         OutfitMotion motion = new OutfitMotion(actions);
         motion.posture(10, 0, 0);
         motion.posture(30, 0, 500);
         motion.release();
         motion.posture(30, 0, 1200);
-        assertEquals(List.of(1), actions.focus);
+        assertEquals(List.of(1, 1), actions.focus);
         motion.reset();
         motion.posture(30, 0, 1300);
         motion.posture(50, 0, 1800);
-        assertEquals(List.of(1, 1), actions.focus);
+        assertEquals(List.of(1, 1, 1), actions.focus);
     }
 
-    @Test public void rollRepeatsAndShakeCooldownStillWorkWhilePitchLatched() {
+    @Test public void rollRepeatsAndShakeCooldownStillWorkWhilePitchHeld() {
         Actions actions = new Actions();
         OutfitMotion motion = new OutfitMotion(actions);
         motion.posture(0, 0, 0);
@@ -66,7 +64,7 @@ public class OutfitMotionTest {
         motion.posture(19, 12, 1000);
         motion.posture(19, -16, 1100);
         assertEquals(List.of(1, 1, -1), actions.steps);
-        assertEquals(List.of(1), actions.focus);
+        assertEquals(List.of(1, 1), actions.focus);
         motion.acceleration(13, 1200);
         motion.acceleration(14, 1200);
         motion.acceleration(14, 1999);
