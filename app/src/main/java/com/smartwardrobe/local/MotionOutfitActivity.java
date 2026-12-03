@@ -677,6 +677,7 @@ public final class MotionOutfitActivity extends Activity implements SensorEventL
             pin.setOnClickListener(view -> {
                 if (shuffling || naming || filtering) return;
                 selectRow(row);
+                if (!locked) cancel();
                 locked = !locked;
                 pin.filled = locked;
                 update();
@@ -739,7 +740,7 @@ public final class MotionOutfitActivity extends Activity implements SensorEventL
         }
 
         boolean move(int direction, int duration, Runnable done) {
-            if (items.size() < 2) return false;
+            if (locked || items.size() < 2) return false;
             float remainder = 0;
             if (animator != null) {
                 // A 160 ms repeat may arrive before the 220 ms transition ends.
@@ -753,7 +754,7 @@ public final class MotionOutfitActivity extends Activity implements SensorEventL
         }
 
         void moveTo(int target, int duration) {
-            if (target == index) return;
+            if (locked || target == index) return;
             // Final random destination enters from the next position of the album.
             animateTo(target, 1, duration, null);
         }

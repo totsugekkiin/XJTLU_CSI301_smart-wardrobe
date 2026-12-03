@@ -65,7 +65,7 @@ final class SeasonWeather implements AutoCloseable {
 
     Advice advice() {
         LocalDate today = LocalDate.now();
-        if (hasPermission() && online() && SeasonPolicy.fresh(prefs.getLong("fetched_at", 0), System.currentTimeMillis())) {
+        if (SeasonPolicy.fresh(prefs.getLong("fetched_at", 0), System.currentTimeMillis())) {
             try {
                 double average = averageHigh(new JSONObject(prefs.getString("forecast", "")));
                 return new Advice(SeasonPolicy.temperatureSeason(average, today), average);

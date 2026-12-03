@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import static com.smartwardrobe.local.MainActivity.*;
 
@@ -767,11 +768,8 @@ final class ClosetScreens {
             LinearLayout batchRow = ui.row();
             batchRow.setGravity(Gravity.CENTER_VERTICAL);
             batchRow.addView(careBatchButton(first), new LinearLayout.LayoutParams(0, -2, 1));
-            View bleach = bleachBadge(first);
-            if (bleach != null) {
-                ui.space(batchRow, 8);
-                batchRow.addView(bleach, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
-            }
+            addCareRiskBadges(batchRow, first.restrictions().badges().stream()
+                    .map(LaundryGrouping.RiskCount::risk).collect(Collectors.toList()));
             featured.addView(batchRow);
             ui.gap(featured, 10);
             meter(featured, "本组待洗占比", first.items().size(), pending);
@@ -783,12 +781,9 @@ final class ClosetScreens {
             if (group == groups.get(0) && !group.canBatch()) ui.coachTarget("care-group", header);
             header.addView(careGroupName(group, 14), new LinearLayout.LayoutParams(0, -2, 1));
             header.addView(ui.text(UiLanguage.laundryCount(group.items().size(), UiLanguage.english(ui)), 12, MUTED, false));
+            addCareRiskBadges(header, group.restrictions().badges().stream()
+                    .map(LaundryGrouping.RiskCount::risk).collect(Collectors.toList()));
             if (group.canBatch()) {
-                View bleach = bleachBadge(group);
-                if (bleach != null) {
-                    ui.space(header, 6);
-                    header.addView(bleach, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
-                }
                 ui.space(header, 8);
                 header.addView(careBatchButton(group));
             }
@@ -799,7 +794,8 @@ final class ClosetScreens {
             for (var garment : group.items()) {
                 TextView wash = careOutlineButton("已洗", () -> recordWash(garment, this::care));
                 wash.setContentDescription(garment.name + ", " + UiLanguage.text(ui, "已洗"));
-                careRow(ui.body, garment, garment.type, wash, this::care);
+                careRow(ui.body, garment, garment.type, wash, this::care,
+                        LaundryGrouping.itemRisks(garment.symbols, group));
             }
             ui.gap(ui.body, 16);
         }
@@ -824,13 +820,24 @@ final class ClosetScreens {
         parent.addView(label, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private View bleachBadge(LaundryGrouping.Group<?> group) {
-        if (group.restrictions().noBleach() <= 0) return null;
+    private View careRiskBadge(LaundryGrouping.Risk risk) {
+        String meaning = switch (risk) {
+            case NO_BLEACH -> "不可漂白";
+            case NO_TUMBLE -> "不可滚筒烘干";
+            case FLAT_DRY -> "平铺晾干";
+        };
         android.widget.FrameLayout badge = new android.widget.FrameLayout(ui);
-        badge.setContentDescription(UiLanguage.text(ui, "不可漂白"));
-        badge.addView(new CareSymbolView(ui, 1, "不可漂白"),
+        badge.setContentDescription(UiLanguage.laundryRiskDescription(risk, UiLanguage.english(ui)));
+        badge.addView(new CareSymbolView(ui, risk == LaundryGrouping.Risk.NO_BLEACH ? 1 : 2, meaning),
                 new android.widget.FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER));
         return badge;
+    }
+
+    private void addCareRiskBadges(LinearLayout parent, List<LaundryGrouping.Risk> risks) {
+        for (var risk : risks) {
+            ui.space(parent, 6);
+            parent.addView(careRiskBadge(risk), new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+        }
     }
 
     private String laundryTitle(LaundryGrouping.Group<?> group) {
@@ -995,6 +1002,11 @@ final class ClosetScreens {
     }
 
     private LinearLayout careRow(LinearLayout parent, WardrobeStore.Garment g, String subtitle, View action, Runnable back) {
+        return careRow(parent, g, subtitle, action, back, Collections.emptyList());
+    }
+
+    private LinearLayout careRow(LinearLayout parent, WardrobeStore.Garment g, String subtitle, View action,
+                               Runnable back, List<LaundryGrouping.Risk> risks) {
         LinearLayout line = ui.row();
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(0, ui.dp(8), 0, ui.dp(8));
@@ -1012,6 +1024,11 @@ final class ClosetScreens {
         TextView secondary = ui.text(subtitle, 11, MUTED, false);
         secondary.setVisibility(subtitle.isEmpty() ? View.GONE : View.VISIBLE);
         text.addView(secondary);
+        if (!risks.isEmpty()) {
+            LinearLayout badges = ui.row();
+            addCareRiskBadges(badges, risks);
+            text.addView(badges);
+        }
         item.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         ui.click(item, PAPER, 0, 0, () -> detail(g.id, back));
         line.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2389,12 +2406,17 @@ final class ClosetScreens {
             sheet.button("完成", true, () -> {
                 KeepBrushView.Cutout result = brush.result();
                 if (result == null) { ui.toast("请涂抹保留区域"); return; }
-                cutout = result.image();
-                cutoutOrigin = result.origin();
-                    originalSelected = false;
-                previewOriginal = false;
                 sheet.dismiss();
-                refreshText();
+                ui.task("识别中…", () -> ui.colorReader.read(result.image(), true, true), colors -> {
+                    cutout = result.image();
+                    cutoutOrigin = result.origin();
+                    originalSelected = false;
+                    previewOriginal = false;
+                    g.colors = colors;
+                    colorCheck = false;
+                    showColors();
+                    refreshText();
+                });
             });
             sheet.show();
         }
