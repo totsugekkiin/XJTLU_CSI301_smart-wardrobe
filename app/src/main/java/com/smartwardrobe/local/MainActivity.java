@@ -739,7 +739,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private TextView actionButton(String label, int size, int color, boolean filled) {
-        Button v = new Button(this, null, 0);
+        Button v = new UiLanguage.ActionButton(this);
         v.setAllCaps(false);
         v.setText(UiLanguage.english(this) ? UiLanguage.text(this, label) : cleanText(label));
         v.setTextSize(size);

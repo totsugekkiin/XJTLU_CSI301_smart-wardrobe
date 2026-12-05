@@ -226,7 +226,7 @@ public final class CareScanActivity extends FragmentActivity {
     }
 
     private TextView secondary(String label, int size) {
-        Button view = new Button(this, null, 0);
+        Button view = new UiLanguage.ActionButton(this);
         view.setAllCaps(false);
         view.setText(UiLanguage.text(this, label));
         view.setTextSize(size);

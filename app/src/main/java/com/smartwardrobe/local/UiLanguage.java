@@ -243,4 +243,18 @@ final class UiLanguage {
                     description == null ? "" : description.toString()));
         }
     }
+
+    /** Action labels and accessibility text must also localize after state changes. */
+    static final class ActionButton extends android.widget.Button {
+        ActionButton(Context context) { super(context, null, 0); }
+
+        @Override public void setText(CharSequence text, BufferType type) {
+            super.setText(UiLanguage.text(getContext(), text == null ? "" : text.toString()), type);
+        }
+
+        @Override public void setContentDescription(CharSequence description) {
+            super.setContentDescription(UiLanguage.text(getContext(),
+                    description == null ? "" : description.toString()));
+        }
+    }
 }
